@@ -1,0 +1,13 @@
+{
+	"admin/network/ipv6": {
+		"title": "IPv6 开关",
+		"order": 48,
+		"action": {
+			"type": "view",
+			"path": "network/ipv6"
+		},
+		"depends": {
+			"acl": [ "luci-app-ipv6" ]
+		}
+	}
+}

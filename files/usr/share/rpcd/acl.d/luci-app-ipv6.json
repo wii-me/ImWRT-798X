@@ -1,0 +1,23 @@
+{
+	"luci-app-ipv6": {
+		"description": "Grant access to IPv6 switch",
+		"read": {
+			"file": {
+				"/usr/bin/ipv6-switch": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			},
+			"uci": [ "network", "dhcp" ]
+		},
+		"write": {
+			"file": {
+				"/usr/bin/ipv6-switch": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			},
+			"uci": [ "network", "dhcp" ]
+		}
+	}
+}

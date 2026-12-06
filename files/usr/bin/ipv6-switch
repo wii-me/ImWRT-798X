@@ -1,0 +1,350 @@
+#!/bin/sh
+# OpenWrt / ImmortalWrt 3-Mode IPv6 Switch (with Honk DNS & PPPoE noipv6 sync)
+# Modes: on (full WAN+LAN) | wan-only (WAN IPv6 + LAN IPv4-only) | off (full public IPv6 off) | status | json
+
+PPP_OPTS="/etc/ppp/options"
+HONK_CFG="/etc/honk/config.dae"
+HONK_MARKER="# [ipv6-switch] 内网纯 IPv4，拦截无效 AAAA 查询"
+
+has_ppp_noipv6() {
+    [ -f "$PPP_OPTS" ] && grep -qE '^[[:space:]]*noipv6([[:space:]]|$)' "$PPP_OPTS"
+}
+
+set_ppp_noipv6() {
+    # $1: enable | disable; echoes "changed" if modified
+    if [ "$1" = "enable" ]; then
+        if ! has_ppp_noipv6; then
+            echo "noipv6" >> "$PPP_OPTS"
+            echo "changed"
+        fi
+    else
+        if has_ppp_noipv6; then
+            tmp_ppp="/tmp/ppp_options.$$"
+            grep -vE '^[[:space:]]*noipv6([[:space:]]|$)' "$PPP_OPTS" > "$tmp_ppp" && mv "$tmp_ppp" "$PPP_OPTS"
+            echo "changed"
+        fi
+    fi
+}
+
+has_honk_aaaa_reject() {
+    [ -f "$HONK_CFG" ] && grep -qE '^[[:space:]]*qtype\(aaaa\)[[:space:]]*->[[:space:]]*reject' "$HONK_CFG"
+}
+
+sync_honk_aaaa() {
+    # $1: enable | disable
+    [ -f "$HONK_CFG" ] || return 0
+    if [ "$1" = "enable" ]; then
+        if has_honk_aaaa_reject; then
+            echo "  • Honk 透明 DNS 已开启 qtype(aaaa) -> reject，无需变更"
+            return 0
+        fi
+        tmp_cfg="/tmp/honk_cfg.$$"
+        awk -v marker="$HONK_MARKER" '
+            !done && /^[[:space:]]*request[[:space:]]*\{[[:space:]]*$/ {
+                print
+                print "            " marker
+                print "            qtype(aaaa) -> reject"
+                print ""
+                done = 1
+                next
+            }
+            { print }
+            END { if (!done) exit 2 }
+        ' "$HONK_CFG" > "$tmp_cfg"
+        if [ $? -eq 0 ] && [ -s "$tmp_cfg" ]; then
+            mv "$tmp_cfg" "$HONK_CFG"
+            if command -v honk-core >/dev/null 2>&1; then
+                honk-core reload >/dev/null 2>&1 || true
+            fi
+            echo "  • Honk 透明 DNS 已添加 qtype(aaaa) -> reject 并热重载"
+        else
+            rm -f "$tmp_cfg"
+            echo "  • [警告] 未在 $HONK_CFG 找到 dns.routing.request 块，跳过 Honk 联动" >&2
+        fi
+    else
+        if ! has_honk_aaaa_reject; then
+            echo "  • Honk 透明 DNS 未拦截 AAAA，无需变更"
+            return 0
+        fi
+        tmp_cfg="/tmp/honk_cfg.$$"
+        awk '
+            /\[ipv6-switch\]/ { next }
+            /# 0\. 内网纯 IPv4，直接本地拦截所有 AAAA 查询/ { next }
+            /^[[:space:]]*qtype\(aaaa\)[[:space:]]*->[[:space:]]*reject[[:space:]]*$/ { next }
+            { print }
+        ' "$HONK_CFG" > "$tmp_cfg"
+        if [ $? -eq 0 ] && [ -s "$tmp_cfg" ]; then
+            mv "$tmp_cfg" "$HONK_CFG"
+            if command -v honk-core >/dev/null 2>&1; then
+                honk-core reload >/dev/null 2>&1 || true
+            fi
+            echo "  • Honk 透明 DNS 已移除 qtype(aaaa) -> reject 并热重载"
+        else
+            rm -f "$tmp_cfg"
+            echo "  • [警告] 更新 $HONK_CFG 失败，已保留原配置" >&2
+        fi
+    fi
+}
+
+get_public_v6() {
+    # prints "iface addr" lines for non-deprecated global 2xxx/3xxx IPv6
+    ip -6 -o addr show scope global 2>/dev/null | grep -v deprecated | awk '$4 ~ /^[23]/ {print $2, $4}'
+}
+
+wait_wan_up() {
+    i=0
+    while [ "$i" -lt 8 ]; do
+        if ip -4 addr show dev pppoe-wan 2>/dev/null | grep -q 'inet '; then
+            return 0
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+    return 0
+}
+
+detect_state() {
+    wan6_dis=$(uci -q get network.wan6.disabled || echo 0)
+    wan_ipv6=$(uci -q get network.wan.ipv6 || echo auto)
+    filter_aaaa=$(uci -q get dhcp.@dnsmasq[0].filter_aaaa || echo 0)
+    dhcpv6_mode=$(uci -q get dhcp.lan.dhcpv6 || echo disabled)
+    ra_mode=$(uci -q get dhcp.lan.ra || echo disabled)
+    ra_slaac=$(uci -q get dhcp.lan.ra_slaac || echo 0)
+    ula_prefix=$(uci -q get network.globals.ula_prefix || echo "")
+
+    if has_ppp_noipv6; then ppp_noipv6=1; else ppp_noipv6=0; fi
+    if has_honk_aaaa_reject; then honk_aaaa=1; else honk_aaaa=0; fi
+
+    pub_v6=$(get_public_v6)
+    lan_pub_v6=$(ip -6 -o addr show dev br-lan scope global 2>/dev/null | grep -v deprecated | awk '$4 ~ /^[23]/ {print $4}')
+    wan_pub_v6=$(ip -6 -o addr show dev pppoe-wan scope global 2>/dev/null | grep -v deprecated | awk '$4 ~ /^[23]/ {print $4}')
+
+    if [ "$dhcpv6_mode" != "disabled" ] || [ "$ra_mode" != "disabled" ]; then
+        lan_enabled=1
+    else
+        lan_enabled=0
+    fi
+
+    if [ "$ppp_noipv6" = "1" ] && [ "$lan_enabled" = "0" ] && [ -z "$pub_v6" ]; then
+        current_mode="off"
+        mode_label="模式 3：已彻底关闭公网 IPv6（WAN + LAN 全关）"
+    elif [ "$lan_enabled" = "1" ] && [ "$wan6_dis" != "1" ] && [ "$ppp_noipv6" = "0" ]; then
+        current_mode="on"
+        mode_label="模式 1：全开 IPv6（WAN + LAN）"
+    elif [ "$lan_enabled" = "0" ] && [ "$ppp_noipv6" = "0" ]; then
+        current_mode="wan-only"
+        mode_label="模式 2：仅外网 IPv6（LAN 纯 IPv4 · Honk 推荐）"
+    else
+        current_mode="custom"
+        mode_label="混合 / 待重拨生效状态"
+    fi
+}
+
+case "$1" in
+    on|enable|full)
+        echo "========================================"
+        echo "正在切换到【模式 1：全开 IPv6（WAN + LAN）】..."
+        echo "========================================"
+
+        ppp_changed=$(set_ppp_noipv6 disable)
+
+        # 1. WAN & WAN6
+        uci set network.wan.ipv6="auto"
+        uci set network.wan6.disabled="0"
+
+        # 2. LAN & DHCPv6
+        uci set network.lan.ip6assign="60"
+        uci set dhcp.lan.dhcpv6="server"
+        uci set dhcp.lan.ra="server"
+        uci set dhcp.lan.ra_slaac="1"
+
+        # 3. DNSmasq 放行 AAAA
+        uci set dhcp.@dnsmasq[0].filter_aaaa="0"
+
+        uci commit network
+        uci commit dhcp
+
+        echo "[1/4] 同步 Honk 透明 DNS（放行 AAAA）..."
+        sync_honk_aaaa disable
+
+        echo "[2/4] 重新加载网络配置..."
+        /etc/init.d/network reload
+
+        echo "[3/4] 重启 odhcpd 与 dnsmasq 服务..."
+        /etc/init.d/odhcpd restart
+        /etc/init.d/dnsmasq restart
+
+        if [ "$ppp_changed" = "changed" ]; then
+            echo "[4/4] 已移除 PPPoE noipv6，正在重拨 WAN 获取外网 IPv6..."
+            ifup wan
+            wait_wan_up
+            sleep 2
+        else
+            echo "[4/4] 外网 PPPoE 无需重拨（零断网）"
+        fi
+
+        echo "----------------------------------------"
+        echo "✔ 已切换至【模式 1：全开 IPv6（WAN + LAN）】！"
+        echo "========================================"
+        ;;
+
+    wan-only|wan)
+        echo "========================================"
+        echo "正在切换到【模式 2：仅外网 IPv6（LAN 纯 IPv4）】..."
+        echo "========================================"
+
+        ppp_changed=$(set_ppp_noipv6 disable)
+
+        # 1. 关闭 WAN6 PD，保持 pppoe-wan 内核 RA 获取外网 IPv6
+        uci set network.wan.ipv6="0"
+        uci set network.wan6.disabled="1"
+
+        # 2. 彻底关闭 LAN IPv6 分配、SLAAC 与 ULA
+        uci delete network.lan.ip6assign 2>/dev/null
+        uci delete network.globals.ula_prefix 2>/dev/null
+        uci set dhcp.lan.dhcpv6="disabled"
+        uci set dhcp.lan.ra="disabled"
+        uci set dhcp.lan.ra_slaac="0"
+
+        # 3. DNSmasq 拦截 AAAA
+        uci set dhcp.@dnsmasq[0].filter_aaaa="1"
+
+        uci commit network
+        uci commit dhcp
+
+        # 4. 清理 LAN 侧残留的公网 IPv6 与死 ULA 路由
+        ip -6 addr flush dev br-lan scope global 2>/dev/null
+        ip -6 route del unreachable fd59:8dd4:2dd3::/48 2>/dev/null || true
+
+        echo "[1/4] 同步 Honk 透明 DNS（本地拦截 AAAA）..."
+        sync_honk_aaaa enable
+
+        echo "[2/4] 重新加载网络配置..."
+        /etc/init.d/network reload
+
+        echo "[3/4] 重载 odhcpd 与重启 dnsmasq 服务..."
+        /etc/init.d/odhcpd reload
+        /etc/init.d/dnsmasq restart
+
+        if [ "$ppp_changed" = "changed" ]; then
+            echo "[4/4] 已移除 PPPoE noipv6，正在重拨 WAN 恢复外网 IPv6..."
+            ifup wan
+            wait_wan_up
+            sleep 2
+        else
+            echo "[4/4] 外网 PPPoE 保持在线无需重拨（零断网）"
+        fi
+
+        echo "----------------------------------------"
+        echo "✔ 已切换至【模式 2：仅外网 IPv6（LAN 纯 IPv4 · Honk 推荐）】！"
+        echo "========================================"
+        ;;
+
+    off|disable)
+        echo "========================================"
+        echo "正在切换到【模式 3：彻底关闭公网 IPv6（WAN + LAN）】..."
+        echo "========================================"
+
+        ppp_changed=$(set_ppp_noipv6 enable)
+        had_wan_v6=""
+        if ip -6 addr show dev pppoe-wan scope global 2>/dev/null | grep -qE 'inet6 [23]'; then
+            had_wan_v6="yes"
+        fi
+
+        # 1. 禁用 WAN6 与 PPPoE IPv6
+        uci set network.wan.ipv6="0"
+        uci set network.wan6.disabled="1"
+
+        # 2. 彻底关闭 LAN IPv6 分配、SLAAC 与 ULA
+        uci delete network.lan.ip6assign 2>/dev/null
+        uci delete network.globals.ula_prefix 2>/dev/null
+        uci set dhcp.lan.dhcpv6="disabled"
+        uci set dhcp.lan.ra="disabled"
+        uci set dhcp.lan.ra_slaac="0"
+
+        # 3. DNSmasq 拦截 AAAA
+        uci set dhcp.@dnsmasq[0].filter_aaaa="1"
+
+        uci commit network
+        uci commit dhcp
+
+        # 4. 清理 LAN 侧残留与死 ULA 路由（不动全局 disable_ipv6，保护 dae0/tailscale0）
+        ip -6 addr flush dev br-lan scope global 2>/dev/null
+        ip -6 route del unreachable fd59:8dd4:2dd3::/48 2>/dev/null || true
+
+        echo "[1/4] 同步 Honk 透明 DNS（本地拦截 AAAA）..."
+        sync_honk_aaaa enable
+
+        echo "[2/4] 重新加载网络配置..."
+        /etc/init.d/network reload
+
+        echo "[3/4] 重载 odhcpd 与重启 dnsmasq 服务..."
+        /etc/init.d/odhcpd reload
+        /etc/init.d/dnsmasq restart
+
+        if [ "$ppp_changed" = "changed" ] || [ "$had_wan_v6" = "yes" ]; then
+            echo "[4/4] 已写入 PPPoE noipv6，正在重拨 WAN 彻底关闭外网公网 IPv6..."
+            ifup wan
+            wait_wan_up
+            sleep 1
+        else
+            echo "[4/4] PPPoE noipv6 已生效且无外网公网 IPv6，无需重拨"
+        fi
+
+        echo "----------------------------------------"
+        echo "✔ 公网 IPv6 已彻底关闭（已保留 Honk/Tailscale 内部虚拟通道）！"
+        echo "========================================"
+        ;;
+
+    json)
+        detect_state
+        printf '{"mode":"%s","label":"%s","ppp_noipv6":%s,"honk_aaaa":%s,"filter_aaaa":%s,"lan_enabled":%s,"wan6_disabled":%s}\n' \
+            "$current_mode" \
+            "$mode_label" \
+            "$([ "$ppp_noipv6" = "1" ] && echo true || echo false)" \
+            "$([ "$honk_aaaa" = "1" ] && echo true || echo false)" \
+            "$([ "$filter_aaaa" = "1" ] && echo true || echo false)" \
+            "$([ "$lan_enabled" = "1" ] && echo true || echo false)" \
+            "$([ "$wan6_dis" = "1" ] && echo true || echo false)"
+        ;;
+
+    status|*)
+        detect_state
+        echo "========================================"
+        echo "当前 IPv6 运行状态检查："
+        echo "========================================"
+        echo "当前模式：【$mode_label】"
+        echo "----------------------------------------"
+        echo "PPPoE 外网 IPv6CP  : $([ "$ppp_noipv6" = "1" ] && echo '已禁用 (noipv6)' || echo '允许协商 (路由器外网可用 IPv6)')"
+        echo "WAN6 接口 (DHCPv6) : $([ "$wan6_dis" = "1" ] && echo '已禁用' || echo '正常运行')"
+        echo "LAN 口 DHCPv6 / RA : $dhcpv6_mode / $ra_mode (SLAAC=$ra_slaac)"
+        echo "DNSmasq AAAA 过滤  : $([ "$filter_aaaa" = "1" ] && echo '已开启 (拦截 AAAA)' || echo '已关闭 (允许解析)')"
+        echo "Honk 透明 DNS AAAA : $([ "$honk_aaaa" = "1" ] && echo '已拦截 (qtype(aaaa) -> reject)' || echo '已放行 (允许解析)')"
+        echo ""
+        echo "当前公网 IPv6 地址 [2xxx:/3xxx: 开头]："
+        if [ -z "$pub_v6" ]; then
+            echo "  无 (公网 IPv6 已彻底停用)"
+        else
+            echo "$pub_v6" | while read -r dev addr; do
+                [ -n "$addr" ] && echo "  • $addr [$dev]"
+            done
+        fi
+
+        echo ""
+        echo "内部虚拟接口私有 IPv6 [fdxx: 开头，非外网公网]："
+        virtual_addrs=$(ip -6 -o addr show scope global 2>/dev/null | grep -v deprecated | awk '$4 ~ /^fd/ {print $2, $4}')
+        if [ -n "$virtual_addrs" ]; then
+            echo "$virtual_addrs" | while read -r dev addr; do
+                case "$addr" in
+                    fd7a:*) echo "  • $addr [$dev · Tailscale 异地组网虚拟通道]" ;;
+                    fd00:686f*) echo "  • $addr [$dev · Honk eBPF 内部虚拟网络]" ;;
+                    fd59:*) echo "  • $addr [$dev · 路由器内网私有 ULA]" ;;
+                    *) echo "  • $addr [$dev · 私有本地链路]" ;;
+                esac
+            done
+        else
+            echo "  无"
+        fi
+        echo "========================================"
+        ;;
+esac

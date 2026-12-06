@@ -1,0 +1,20 @@
+#!/bin/sh
+
+# 1. Switch default or removed theme (e.g. aurora on keep-settings upgrade) to proton2025
+if [ -d /www/luci-static/proton2025 ]; then
+	cur_theme="$(uci -q get luci.main.mediaurlbase)"
+	if [ -z "$cur_theme" ] || [ "$cur_theme" = "/luci-static/bootstrap" ] || [ "$cur_theme" = "/luci-static/aurora" ] || [ ! -d "/www${cur_theme}" ]; then
+		uci set luci.main.mediaurlbase='/luci-static/proton2025'
+	fi
+	if uci -q get luci.themes.Aurora >/dev/null 2>&1; then
+		uci -q delete luci.themes.Aurora
+	fi
+	uci commit luci
+fi
+
+# 2. Comment out defunct video/packages.adb in distfeeds.list to prevent apk update exit 99
+if [ -f /etc/apk/repositories.d/distfeeds.list ]; then
+	sed -i '/^[[:space:]]*[^#].*\/video\/packages\.adb/s/^/# /' /etc/apk/repositories.d/distfeeds.list
+fi
+
+exit 0
