@@ -1,9 +1,9 @@
-# AI Agent Guardrails for `wii-me/ImWRT-798X`
+# AI Agent Guardrails for `wii-me/ImmortalWrt-RAX3000M`
 
 When modifying, building, verifying, or auditing firmware and router configs for this repository, strictly follow every rule below learned from prior builds and deployments.
 
 ## 1. Public Repo Secret-Safety Gate (Non-Negotiable)
-- **Public Repository**: `wii-me/ImWRT-798X` is a **PUBLIC** repository (`isPrivate: false`).
+- **Public Repository**: `wii-me/ImmortalWrt-RAX3000M` is a **PUBLIC** repository (`isPrivate: false`).
 - **Forbidden Personal Files**: NEVER create, stage, or commit `files/etc/config/wireless` (contains personal Wi-Fi PSKs), `files/etc/crontabs/root`, or any file containing personal router configs, PPPoE usernames/passwords, WAN IPs, custom domains, proxy node URIs, or subscription URLs.
 - **Pre-Push Verification**: Before every `git push` or release update:
   1. Assert `test ! -e files/etc/config/wireless && test ! -e files/etc/crontabs/root`.
@@ -21,7 +21,7 @@ When modifying, building, verifying, or auditing firmware and router configs for
 - **Manual Only**: Keep `workflow_dispatch` only (no daily `schedule` cron) so automated builds are driven intelligently on demand.
 - **Harden `apt` Step**: Keep `timeout-minutes: 15`, `DEBIAN_FRONTEND=noninteractive`, and `-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30`. If the `apt` step ever exceeds ~10 minutes with no progress, cancel and re-trigger immediately instead of waiting.
 - **Always Persist Real Compiler Caches**: OpenWrt writes `ccache` to `$(TOPDIR)/.ccache` and Go build cache to `CONFIG_GOLANG_BUILD_CACHE_DIR` (NOT `~/.ccache`). Keep `CONFIG_CCACHE_DIR="/workdir/openwrt/.ccache"`, `CONFIG_GOLANG_BUILD_CACHE_DIR="/workdir/openwrt/.go-build"`, and split `actions/cache/restore@v4` + `actions/cache/save@v4` (`if: success() || failure()`, `continue-on-error: true`) caching `/workdir/openwrt/.ccache`, `/workdir/openwrt/.go-build`, and `/workdir/openwrt/dl`.
-- **Versioned Releases (Keep Latest 3)**: Each successful build publishes a dedicated tag `25.12-<YYYYMMDD_HHMM>-<rev>` and prunes releases/tags older than the latest 3 versions. Always resolve the latest tag dynamically with `gh release list -R wii-me/ImWRT-798X -L 1 --json tagName -q '.[0].tagName'` instead of hardcoding a fixed tag name.
+- **Versioned Releases (Keep Latest 3)**: Each successful build publishes a dedicated tag `25.12-<YYYYMMDD_HHMM>-<rev>` and prunes releases/tags older than the latest 3 versions. Always resolve the latest tag dynamically with `gh release list -R wii-me/ImmortalWrt-RAX3000M -L 1 --json tagName -q '.[0].tagName'` instead of hardcoding a fixed tag name.
 - **Expected Runtime**: Public GitHub runners provide **4 vCPUs** and unlimited free minutes (~45–70 min cold; substantially faster with warm `.ccache` and `.go-build`).
 
 ## 4. `files/` Sync & `uci-defaults` Ordering

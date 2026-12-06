@@ -1,4 +1,4 @@
-# ImWRT-798X (CMCC RAX3000M / ImmortalWrt 25.12)
+# ImmortalWrt-RAX3000M (CMCC RAX3000M / ImmortalWrt 25.12)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Target](https://img.shields.io/badge/Target-CMCC_RAX3000M_NAND-orange)
