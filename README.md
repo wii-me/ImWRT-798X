@@ -3,10 +3,30 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Target](https://img.shields.io/badge/Target-CMCC_RAX3000M_NAND-orange)
 ![ImmortalWrt](https://img.shields.io/badge/ImmortalWrt-25.12_(Linux_6.12)-green)
+![AI Managed](https://img.shields.io/badge/Maintained_by-AI_Agent-purple)
 
 基于 [chasey-dev/immortalwrt-mt798x-rebase](https://github.com/chasey-dev/immortalwrt-mt798x-rebase)（`25.12` 分支）构建的 **中国移动 CMCC RAX3000M (NAND 闪存版)** 精简开源固件仓库。
 
 重点面向日常稳定路由 + **Honk (eBPF 透明代理)** + **Tailscale** + **IPv6 三模开关**场景做了深度开箱即用整合，并把核心大件直接打包进高压缩只读 `/rom`，在 `114 MiB` UBI 闪存上留出充足的可写 `/overlay` 空间。
+
+> [!NOTE]
+> **本项目由 AI 全流程托管与智能判断升级**
+> - **AI 全流程自动维护**：从上游源码巡检、升级价值评估、触发云编译、产物 SHA256 与包清单校验，到自动撰写中文更新日志并同步更新 [Releases](../../releases) 与 [CHANGELOG.md](CHANGELOG.md)，均由 AI 自动化完成维护。
+> - **AI 自主判断是否值得升级**：每日仅巡检底层固件源码上游 [chasey-dev/immortalwrt-mt798x-rebase](https://github.com/chasey-dev/immortalwrt-mt798x-rebase)（`25.12` 分支）的新增提交，由 AI 结合目标硬件（CMCC RAX3000M / MT7981 / `mt_wifi`）与内核、驱动、安全修复的实际价值做综合判断，不使用死板阈值，也不进行每日盲目空编；仅当确认值得升级时才触发云编译，并同步拉取最新版 `honk`、`luci-theme-proton2025`、`tailscale` 一并构建。
+> - **安全与边界约束**：AI 严格遵守仓库 [AGENTS.md](AGENTS.md) 中的公开仓库防泄密与产物校验门禁，仓库内不包含任何个人无线密码、定时任务或节点配置；AI 仅负责固件构建与版本发布，**绝不自动登录或刷写任何路由器设备**。
+
+> [!WARNING]
+> **刷机风险提示（刷机前必读）**
+> - **固件刷写存在固有风险**（包括但不限于设备变砖、网络失联、配置不兼容等），请务必确认路由器为 **中国移动 CMCC RAX3000M（NAND 闪存版）**；eMMC 版本及其他型号路由器切勿混刷此 `.itb` 固件。
+> - **严格核对刷入文件**：日常系统升级页面**仅可上传** `*sysupgrade.itb` 并提前校验 `sha256sums`；**切勿在日常升级界面刷入 `*.fip` / `*.bin` 底层引导文件**。
+> - **刷前准备与保障**：刷机前请先在后台备份原有配置；建议电脑**网线直连路由器 LAN 口**并确保**供电稳定**，刷写过程切勿断电或重启。从其他分支或官方原版首次跨版本刷入时，建议**不勾选保留配置**。
+> - **救砖与免责声明**：若刷机异常需用户自行通过 U-Boot / TFTP 方式救砖；本项目基于 [MIT 许可证](LICENSE)「按原样（AS IS）」提供，作者与维护者不对因刷机或使用本固件造成的任何硬件损坏、网络中断或数据丢失承担责任。
+
+## 界面预览
+
+![ImmortalWrt 25.12 首页状态界面（Proton2025 暗色主题）](docs/images/luci-overview.jpg)
+
+默认内置 `luci-theme-proton2025` 主题。上图为 CMCC RAX3000M 实机运行状态（`ImmortalWrt 25.12` / `Linux 6.12`），在已完整内置 `honk` 与 `tailscale` 的情况下，可写 `/overlay` 磁盘空间仅占用约 `9%`。
 
 ---
 
@@ -46,6 +66,9 @@
 ```text
 ├── .github/workflows/
 │   └── ImmortalWrt-25.12.yml            # 主构建工作流（workflow_dispatch，含 apt 防挂、真实缓存与保留最近 3 版 Release 清理）
+├── docs/
+│   └── images/
+│       └── luci-overview.jpg            # 首页状态界面预览图
 ├── files/                               # 编译时直接打包进固件 /rom 的自定义文件
 │   ├── etc/
 │   │   ├── apk/keys/daeuniverse.pem     # @daeuniverse 源签名公钥
@@ -88,8 +111,8 @@
 ## 四、刷机与刷后核验指南
 
 ### 1. 刷机步骤
-1. **先备份**：在路由器后台 **系统 → 备份与升级** 生成并下载 `.tar.gz` 配置备份留底。
-2. **上传刷入**：下载对应版本的 `*sysupgrade.itb` 并比对 `sha256sums`，在路由器后台上传：
+1. **先备份**：在路由器后台 **系统 → 备份与升级** 生成并下载 `.tar.gz` 配置备份留底，确保网线直连与供电稳定。
+2. **上传刷入**：下载对应版本的 `*sysupgrade.itb` 并核对 `sha256sums`（再次确认仅刷入 `.itb` 文件），在路由器后台上传：
    - **同为 ImmortalWrt 25.12 升级**：可勾选 **「保留当前配置」**，原有的宽带拨号、Wi-Fi 密码、端口转发、`honk` 与 `tailscale` 配置会完整保留；
    - **从其他分支/官方原版首次刷入**：建议**不勾选保留配置**，在局域网内刷完后按默认地址 `192.168.2.1` 重新配置。
 
