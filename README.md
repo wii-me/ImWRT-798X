@@ -4,6 +4,7 @@
 ![Target](https://img.shields.io/badge/Target-CMCC_RAX3000M_NAND-orange)
 ![ImmortalWrt](https://img.shields.io/badge/ImmortalWrt-25.12_(Linux_6.12)-green)
 ![AI Managed](https://img.shields.io/badge/Maintained_by-AI_Agent-purple)
+[![GitHub Release](https://img.shields.io/github/v/release/wii-me/ImmortalWrt-RAX3000M?label=Release)](https://github.com/wii-me/ImmortalWrt-RAX3000M/releases)
 
 基于 [chasey-dev/immortalwrt-mt798x-rebase](https://github.com/chasey-dev/immortalwrt-mt798x-rebase)（`25.12` 分支）构建的 **中国移动 CMCC RAX3000M (NAND 闪存版)** 精简开源固件仓库。
 
@@ -11,14 +12,14 @@
 
 > [!NOTE]
 > **本项目由 AI 全流程托管与智能判断升级**
-> - **AI 全流程自动维护**：从上游源码巡检、升级价值评估、触发云编译、产物 SHA256 与包清单校验，到自动撰写中文更新日志并同步更新 [Releases](../../releases) 与 [CHANGELOG.md](CHANGELOG.md)，均由 AI 自动化完成维护。
+> - **AI 全流程自动维护**：从上游源码巡检、升级价值评估、触发云编译、产物 SHA256 与包清单校验，到自动撰写中文更新日志并同步更新 [Releases](https://github.com/wii-me/ImmortalWrt-RAX3000M/releases) 与 [CHANGELOG.md](CHANGELOG.md)，均由 AI 自动化完成维护。
 > - **AI 自主判断是否值得升级**：每日仅巡检底层固件源码上游 [chasey-dev/immortalwrt-mt798x-rebase](https://github.com/chasey-dev/immortalwrt-mt798x-rebase)（`25.12` 分支）的新增提交，由 AI 结合目标硬件（CMCC RAX3000M / MT7981 / `mt_wifi`）与内核、驱动、安全修复的实际价值做综合判断，不使用死板阈值，也不进行每日盲目空编；仅当确认值得升级时才触发云编译，并同步拉取最新版 `honk`、`luci-theme-proton2025`、`tailscale` 一并构建。
 > - **安全与边界约束**：AI 严格遵守仓库 [AGENTS.md](AGENTS.md) 中的公开仓库防泄密与产物校验门禁，仓库内不包含任何个人无线密码、定时任务或节点配置；AI 仅负责固件构建与版本发布，**绝不自动登录或刷写任何路由器设备**。
 
 > [!WARNING]
 > **刷机风险提示（刷机前必读）**
 > - **固件刷写存在固有风险**（包括但不限于设备变砖、网络失联、配置不兼容等），请务必确认路由器为 **中国移动 CMCC RAX3000M（NAND 闪存版）**；eMMC 版本及其他型号路由器切勿混刷此 `.itb` 固件。
-> - **严格核对刷入文件**：日常系统升级页面**仅可上传** `*sysupgrade.itb` 并提前校验 `sha256sums`；**切勿在日常升级界面刷入 `*.fip` / `*.bin` 底层引导文件**。
+> - **严格核对刷入文件**：日常系统升级页面**仅可上传** `*sysupgrade.itb` 并提前校验 `sha256sums`；**切勿在日常升级界面刷入 `*.fip` / `*.bin` 底层引导文件（`preloader` / `U-Boot FIP`）**。
 > - **刷前准备与保障**：刷机前请先在后台备份原有配置；建议电脑**网线直连路由器 LAN 口**并确保**供电稳定**，刷写过程切勿断电或重启。从其他分支或官方原版首次跨版本刷入时，建议**不勾选保留配置**。
 > - **救砖与免责声明**：若刷机异常需用户自行通过 U-Boot / TFTP 方式救砖；本项目基于 [MIT 许可证](LICENSE)「按原样（AS IS）」提供，作者与维护者不对因刷机或使用本固件造成的任何硬件损坏、网络中断或数据丢失承担责任。
 
@@ -33,10 +34,10 @@
 ## 一、固件特性与内置组件
 
 ### 1. 基础环境与硬件特性
-- **目标机型**：`cmcc_rax3000m`（MT7981 NAND，`mediatek/filogic`，`aarch64_cortex-a53`；也支持手动触发选择 `xiaomi_mi-router-ax3000t`、`glinet_gl-mt3000`、`xiaomi_redmi-router-ax6000-stock`）
+- **目标机型**：`cmcc_rax3000m`（MT7981 NAND，`mediatek/filogic`，`aarch64_cortex-a53`；工作流也保留 `xiaomi_mi-router-ax3000t`、`glinet_gl-mt3000`、`xiaomi_redmi-router-ax6000-stock` 手动构建选项，但未做实机验证，Releases 仅发布并实机验证 `cmcc_rax3000m`）
 - **内核与无线**：Linux `6.12` + MTK 原厂闭源无线驱动 `kmod-mt_wifi` + `kmod-mediatek_hnat` 硬件加速
-- **原生 BTF / eBPF 支持**：开启 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`、`kmod-sched-bpf`、`kmod-veth`、`kmod-nft-queue`、`kmod-nfnetlink-queue`、`bpftool`，开箱直接支持 `honk` / `dae`
-- **体积与空间**：采用 `1024K SquashFS` 高压缩；虽然内置了 `honk` 与 `tailscale`，成品 `.itb` 约 `43 MiB`（不额外增加运行内存），刷机后可写 `/overlay` 剩余空间接近 **49 MiB**（比先装精简固件再在线安装两套插件反而节省约 17 MiB 闪存）
+- **原生 BTF / eBPF 支持**：开启 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`、`kmod-sched-bpf`、`kmod-veth`、`kmod-xdp-sockets-diag`、`kmod-nft-queue`、`kmod-nfnetlink-queue`、`libbpf1`，开箱直接支持 `honk` / `dae`
+- **体积与空间**：采用 `1024K SquashFS` 高压缩；虽然内置了 `honk` 与 `tailscale`，成品 `.itb` 约 `43 MiB`（不额外增加运行内存），刷机后可写 `/overlay` 剩余空间超过 **51 MiB**（实测 `57.23 MiB` 可写空间仅占用约 `9%`；比先装精简固件再在线安装两套插件反而节省约 17 MiB 闪存）
 
 ### 2. 出厂默认参数
 - **管理后台**：`http://192.168.2.1`（避开常见光猫 `192.168.1.1` 网段冲突）
@@ -57,7 +58,7 @@
 - **其他保留工具**：USB 存储自动挂载套件（`blockd`、exFAT/ext4/NTFS3/FAT32）、`luci-app-turboacc-mtk`、`luci-app-mtwifi-cfg`、`htop`、`nano`、`tcpdump`、`curl`、`openssh-sftp-server`、`zram-swap`
 
 ### 4. 已精简移除的组件（相对原上游模板）
-- 移除：`KSMBD` / `wsdd2`、`UPnP`（`miniupnpd`）、`EQoS`（`mtkhqos_util`）、`luci-theme-aurora`、遗留 `homeproxy` 脚本及 `24.10` 旧分支工作流；关闭每日定时触发，改为按需手动编译。
+- 移除：`KSMBD` / `wsdd2`、`UPnP`（`miniupnpd`）、`EQoS`（`mtkhqos_util`）、`luci-theme-aurora`、遗留 `homeproxy` 脚本及 `24.10` 旧分支工作流；移除 GitHub Actions 原模板自带的每日无脑定时编译，改为由 AI 每日巡检评估后按需触发（亦支持手动触发）。
 
 ---
 
@@ -103,7 +104,7 @@
    - `*sysupgrade.itb`：系统升级页面刷入的固件文件
    - `sha256sums`：SHA256 校验文件
    - `immortalwrt-mediatek-filogic-cmcc_rax3000m.manifest`：内置软件包清单
-   - `immortalwrt-mediatek-filogic-cmcc_rax3000m-nand-*.fip/bin`：底层 U-Boot / BL2 引导文件（日常系统升级**切勿刷入**）
+   - `immortalwrt-mediatek-filogic-cmcc_rax3000m-nand-*.fip/bin`：底层引导文件（`preloader` / `U-Boot FIP`，日常系统升级**切勿刷入**）
 3. **缓存加速**：工作流同时缓存 `/workdir/openwrt/.ccache`、`/workdir/openwrt/.go-build` 与 `/workdir/openwrt/dl`，并在编译失败时也能兜底保存进度，在公开仓库 4 核构建机上二次增量编译会明显提速。
 
 ---
